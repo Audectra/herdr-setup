@@ -1,0 +1,179 @@
+diff --git a/agents.js b/agents.js
+index 7e98902..a085d8a 100644
+--- a/agents.js
++++ b/agents.js
+@@ -77,6 +77,20 @@ function helperChoices() {
+ }
+ const saveHelperChoices = choices => localStorage.setItem("helpers.folded", JSON.stringify(choices));
+ 
++// Claude Code reports its sub-agents and its background commands as records with
++// no type: only the id tells them apart.
++const SUB_AGENT_ID = /^a[0-9a-f]{16}$/;
++// Records may outlive Claude, and then `program`, `report` and `status` can still
++// name it: only the foreground process says whether it is running.
++const claudeSubs = term => {
++  if (term?.state !== "live") return [];
++  if (term.foreground && !/^claude(\.exe)?$/i.test(term.foreground.name ?? "")) return [];
++  return Object.entries(term.records ?? {})
++    .filter(([id, r]) => SUB_AGENT_ID.test(id) && r.app === "claude-code" && (r.state === "working" || r.state === "blocked"))
++    .sort(([x], [y]) => (x < y ? -1 : 1))
++    .map(([id, r]) => ({ id, title: r.title || id, status: r.state }));
++};
++
+ export class AgentList {
+   constructor(cx, persist) {
+     this.persist = persist;
+@@ -232,16 +246,18 @@ export class AgentList {
+       .child(mark(t, a.status, byPriority && !a.pinned));
+   }
+ 
+-  subRow(t, parent, { terminal: k, status, lines }, shown, listed, byPriority) {
++  // A Claude sub-agent (`sub`) has no terminal: `k` is its session, which a click goes to.
++  subRow(t, parent, { terminal: k, sub, status, lines }, shown, listed, byPriority) {
+     const pic = appIcon(k.program, 14, t);
+-    return h_flex().id(`helper-${parent}-${k.address}`).h(26).pl(28).pr(8).rounded(7).flex_none().items_center()
+-      .when(k.address === shown, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
++    const on = !sub && k.address === shown;
++    return h_flex().id(`helper-${parent}-${k.address}${sub ? `-${sub.id}` : ""}`).h(26).pl(28).pr(8).rounded(7).flex_none().items_center()
++      .when(on, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
+       .on_click(() => run(listed.has(k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address }))
+       .children(lines.map(line => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
+         .when(Boolean(line), el => el.border_l(1.5).border_color(t.input))
+         .when(line === "└" || line === "├", el => el.border_b(1.5).rounded_bl(6))))
+       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
+-      .child(div().flex_1().min_w(0).truncate().text_color(k.address === shown ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
++      .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(sub ? sub.title : k.name || k.template || k.program?.name || k.address))
+       .child(mark(t, status, byPriority));
+   }
+ 
+@@ -264,16 +280,22 @@ export class AgentList {
+       if (!families.has(k.parent)) families.set(k.parent, []);
+       families.get(k.parent).push(k);
+     }
++    const byAddress = new Map(all.map(k => [k.address, k]));
++    // Claude's own sub-agents follow a session's helpers, as rows of that session.
+     const tree = (parent, lead = []) => {
+       const members = families.get(parent) ?? [];
+-      return members.flatMap((k, i) => {
+-        const last = i === members.length - 1;
++      const subs = claudeSubs(byAddress.get(parent));
++      const count = members.length + subs.length;
++      return [...members.flatMap((k, i) => {
++        const last = i === count - 1;
+         const status = listed.get(k.address) ?? (k.status === "error" ? "blocked" : k.status === "done" ? "idle" : k.status);
+         return [{ terminal: k, status, lines: [...lead, last ? "└" : "├"] }, ...tree(k.address, [...lead, last ? "" : "│"])];
+-      });
++      }), ...subs.map((sub, i) => ({ terminal: byAddress.get(parent), sub, status: sub.status,
++        lines: [...lead, members.length + i === count - 1 ? "└" : "├"] }))];
+     };
+     const helpers = new Map(list.map(a => [a.address, tree(a.address)]));
+-    const nested = new Set([...helpers.values()].flatMap(ks => ks.map(k => k.terminal.address)));
++    // A Claude sub-agent's terminal is its session, which stays a row of its own.
++    const nested = new Set([...helpers.values()].flatMap(ks => ks.filter(k => !k.sub).map(k => k.terminal.address)));
+     const status = a => [a.status, ...helpers.get(a.address).map(k => k.status === "done" ? "idle" : k.status)]
+       .reduce((top, next) => urgency(next) > urgency(top) ? next : top, null);
+     const now = Date.now();
+diff --git a/main.js b/main.js
+index ba706e8..a20fcae 100644
+--- a/main.js
++++ b/main.js
+@@ -1,6 +1,6 @@
+ import { View, div, image } from "gpui-kit";
+ import { h_flex, v_flex, ScrollHandle } from "gpui-base";
+-import { agents, checking, keys, layout, openOverlay, props, run, spaces, theme, updates, window } from "herdr";
++import { agents, appHome, checking, keys, layout, notify, openOverlay, props, readTextFile, run, spaces, theme, updates, window } from "herdr";
+ import { AgentList, groupedBySpace } from "./agents.js";
+ import { SidebarMenu, formatShortcut, icon } from "./menus.js";
+ import { SpaceList } from "./spaces.js";
+@@ -12,6 +12,14 @@ export default class SheetSide extends View {
+     if (options?.menu) { this.menu = new SidebarMenu(options, cx); return; }
+     this.part = options?.part ?? "spaces";
+     const persist = !checking();
++    // This copy is built from the shipped sheet-side by adjustments/rebase.ps1, which records
++    // the version in mod.json; after a Herdr update it runs stale until rebuilt.
++    if (this.part === "top" && persist) cx.spawn(async () => {
++      const built = JSON.parse(await readTextFile(`${appHome()}/mods/my-sheet-side/mod.json`) ?? "{}").cloned_from?.version;
++      const running = updates().app.version;
++      if (built && running && built !== running) notify({ level: "warning", title: "Sidebar adjustments are out of date",
++        body: `Built for Herdr ${built}, running ${running}. Ask an agent to rebase them (~/.config/herdr-app/AGENTS.local.md).` });
++    });
+     if (this.part === "spaces") {
+       this.spaces = new SpaceList(cx, persist);
+       this.scroll = ScrollHandle.new();
+diff --git a/spaces.js b/spaces.js
+index 3764780..595cd70 100644
+--- a/spaces.js
++++ b/spaces.js
+@@ -31,9 +31,6 @@ function spaceLocations(sp, ps) {
+   return { spaceByTab, locations };
+ }
+ const RAIL_CELL = 32;
+-// A space's name and its git tail never shrink below this, so a short one ("api")
+-// stays readable instead of turning into an ellipsis next to a long branch.
+-const SIDE_MIN = 48;
+ const railCell = (el) => h_flex().flex_none().justify_center().child(el);
+ const base = (path) => path.replace(/\/+$/, "").split("/").pop();
+ // A repo's name from its git folder: the folder holding .git, a bare repo's own
+@@ -494,11 +491,11 @@ export class SpaceList {
+     });
+   }
+ 
+-  // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
++  // Only what's unusual, on its own line under the name, from `indent` where the name
++  // starts: "herdr \u00b7 spike \u21912 \u21931", or null when nothing is. The repo or
+   // branch goes when the name already says it (a worktree is named after its branch),
+-  // and master/main go: nearly every space is on one. When the row is full, it
+-  // and the name both start from their text's width and give way in proportion.
+-  gitTail(g, tree, name, t) {
++  // and master/main go: nearly every space is on one.
++  gitTail(g, tree, name, t, indent) {
+     const raw = g.branch ?? "detached";
+     const fullName = name.toLowerCase();
+     const emoji = EMOJI.exec(name)?.[0];
+@@ -510,15 +507,14 @@ export class SpaceList {
+     const branch = same(raw) || raw === "master" || raw === "main" ? "" : raw;
+     const repo = tree || same(g.name) ? "" : g.name;
+     const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
++    if (!where && !(g.ahead > 0) && !(g.behind > 0)) return null;
+     return h_flex()
+-      .flex_auto()
+-      .min_w(where ? SIDE_MIN : 0)
++      .pl(indent)
+       .gap(5)
+-      .justify_end()
+       .items_center()
+       .text_size(11.5)
+       .text_color(t.dim)
+-      .when(Boolean(where), (el) => el.child(div().min_w(0).max_w(110).truncate().tooltip(where).child(where)))
++      .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().tooltip(where).child(where)))
+       .when(g.ahead > 0, (el) => el.child(div().flex_none().child(`\u2191${g.ahead}`)))
+       .when(g.behind > 0, (el) => el.child(div().flex_none().child(`\u2193${g.behind}`)));
+   }
+@@ -527,11 +523,13 @@ export class SpaceList {
+     const on = w.active;
+     const emoji = EMOJI.exec(w.name)?.[0];
+     const letters = lettersOn();
++    // The name starts after the branch icon, the letter mark, or the dot or emoji cell, and a 9 px gap.
++    const git = g ? this.gitTail(g, tree, w.name, t, tree ? 44 : letters ? 27 : 24) : null;
+     return v_flex()
+       .relative()
+       .id(`space-${w.id}`)
+       .px(8)
+-      .h(tree ? 28 : 30)
++      .h((tree ? 28 : 30) + (git ? 16 : 0))
+       .flex_none()
+       .justify_center()
+       .rounded(7)
+@@ -576,9 +574,9 @@ export class SpaceList {
+           .when(!tree && letters, el => el.child(letterMark(w.name, fill, 18, 10.5)))
+           .when(!tree && !letters, el => el.child(h_flex().w(15).flex_none().items_center().justify_center()
+             .child(emoji ? div().text_size(13).child(emoji) : div().size(9).rounded(3).bg(fill))))
+-          .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(on ? t.foreground : t.muted).child(emoji && !tree ? w.name.slice(emoji.length).trimStart() : w.name))
+-          .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1()),
+-      );
++          .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(emoji && !tree ? w.name.slice(emoji.length).trimStart() : w.name)),
++      )
++      .when(Boolean(git), el => el.child(git));
+   }
+ 
+   compact({ w }, t, fill) {
