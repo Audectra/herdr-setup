@@ -23,6 +23,11 @@ BeforeAll {
   function Get-Snapshot([string]$folder) {
     (Get-ChildItem $folder -Recurse -File | Sort-Object FullName | ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash)" }) -join "`n"
   }
+  # As in a fresh clone.
+  function Set-OnlyOriginShipped {
+    Invoke-RepoGit update-ref refs/remotes/origin/shipped shipped
+    Invoke-RepoGit branch -q -D shipped
+  }
   function Get-Refs { (Invoke-RepoGit for-each-ref "--format=%(refname) %(objectname)") -join "`n" }
 }
 
@@ -52,7 +57,7 @@ Describe "Scripts" {
     Invoke-RepoGit commit -q -m shipped
     Invoke-RepoGit switch -q -c main
     Write-Lines "$repo/mods/my-sheet-side/agents.js" (@("one", "two modified") + $shipped[2..7])
-    Write-Lines "$repo/AGENTS.local.md" "notes"
+    Write-Lines "$repo/mods/my-sheet-side/README.md" "notes"
     Copy-Item "$source/*.ps1", "$source/.gitignore", "$source/.gitattributes" $repo
     Invoke-RepoGit add .
     Invoke-RepoGit commit -q -m modified
@@ -92,7 +97,8 @@ Describe "Scripts" {
 
     It "Install_EditedInHome_<Path>_StopsAndNamesIt" -ForEach @(
       @{ Path = "mods/my-sheet-side/agents.js" }
-      @{ Path = "AGENTS.local.md" }
+      @{ Path = "mods/my-sheet-side/README.md" }
+      @{ Path = "layouts/my-main.json" }
     ) {
       # Arrange
       Write-Lines "$herdr/$Path" "edited here"
@@ -107,8 +113,8 @@ Describe "Scripts" {
 
     It "Install_HomeEditCarriedIntoRepository_Installs" {
       # Arrange
-      Write-Lines "$herdr/AGENTS.local.md" "edited here"
-      Write-Lines "$repo/AGENTS.local.md" "edited here"
+      Write-Lines "$herdr/mods/my-sheet-side/README.md" "edited here"
+      Write-Lines "$repo/mods/my-sheet-side/README.md" "edited here"
       # Act
       $result = Invoke-Script "install.ps1"
       # Assert
@@ -117,31 +123,54 @@ Describe "Scripts" {
 
     It "Install_NotesNameTheCheckout_FillsInItsPath" {
       # Arrange
-      Write-Lines "$repo/AGENTS.local.md" "source: {{checkout}}"
+      Write-Lines "$repo/mods/my-sheet-side/README.md" "source: {{checkout}}"
       # Act
       $result = Invoke-Script "install.ps1"
       # Assert
       $result.Code | Should -Be 0
-      Get-Content "$herdr/AGENTS.local.md" | Should -Be "source: $((Get-Item $repo).FullName)"
+      Get-Content "$herdr/mods/my-sheet-side/README.md" | Should -Be "source: $((Get-Item $repo).FullName)"
     }
 
     It "Install_EditedInHomeWithForce_Overwrites" {
       # Arrange
-      Write-Lines "$herdr/AGENTS.local.md" "edited here"
+      Write-Lines "$herdr/mods/my-sheet-side/README.md" "edited here"
       # Act
       $result = Invoke-Script "install.ps1" "-Force"
       # Assert
       $result.Code | Should -Be 0
-      Get-Content "$herdr/AGENTS.local.md" | Should -Be "notes"
+      Get-Content "$herdr/mods/my-sheet-side/README.md" | Should -Be "notes"
+    }
+
+    It "Install_PersonsOwnNotes<Case>_LeavesThemAsTheyWere" -ForEach @(
+      @{ Case = ""; Arguments = @() }
+      @{ Case = "WithForce"; Arguments = @("-Force") }
+    ) {
+      # Arrange
+      Write-Lines "$herdr/AGENTS.local.md" "my own", "notes" "`r`n"
+      $before = (Get-FileHash "$herdr/AGENTS.local.md").Hash
+      # Act
+      $result = Invoke-Script "install.ps1" $Arguments
+      # Assert
+      $result.Code | Should -Be 0
+      (Get-FileHash "$herdr/AGENTS.local.md").Hash | Should -Be $before
+    }
+
+    It "Install_NoNotesOfThePerson_CreatesNone" {
+      # Arrange
+      # Act
+      $result = Invoke-Script "install.ps1"
+      # Assert
+      $result.Code | Should -Be 0
+      Test-Path "$herdr/AGENTS.local.md" | Should -BeFalse
     }
 
     It "Install_<Held>HeldOpen_PutsEverythingBack" -ForEach @(
       @{ Held = "mods/my-sheet-side/agents.js" }
-      @{ Held = "AGENTS.local.md" }
+      @{ Held = "layouts/my-main.json" }
     ) {
       # Arrange
       Write-Lines "$repo/mods/my-sheet-side/agents.js" "new"
-      Write-Lines "$repo/AGENTS.local.md" "new notes"
+      Write-Lines "$herdr/layouts/main.json" '{ "content": { "mod": "sheet-side" }, "new": true }'
       $before = Get-Snapshot $herdr
       $handle = [IO.File]::Open("$herdr/$Held", "Open", "Read", "Read")
       # Act
@@ -166,6 +195,20 @@ Describe "Scripts" {
       (Get-Content "$herdr/mods/my-sheet-side/mod.json" -Raw | ConvertFrom-Json).cloned_from.version | Should -Be "1.1"
       (Get-Content "$herdr/layouts/my-main.json" -Raw | ConvertFrom-Json).cloned_from.version | Should -Be "1.1"
       Invoke-RepoGit status --porcelain | Should -BeNullOrEmpty
+    }
+
+    It "Update_ShippedOnlyOnOrigin_CreatesItAndInstalls" {
+      # Arrange
+      Set-OnlyOriginShipped
+      $origin = Invoke-RepoGit rev-parse origin/shipped
+      Set-Herdr "1.1"
+      Set-Shipped ($shipped + "nine")
+      # Act
+      $result = Invoke-Script "update.ps1"
+      # Assert
+      $result.Code | Should -Be 0
+      Invoke-RepoGit rev-parse shipped~1 | Should -Be $origin
+      Get-Content "$herdr/mods/my-sheet-side/agents.js" | Should -Contain "nine"
     }
 
     It "Update_Clash_NamesFilesAndLeavesHomeUnchanged" {
@@ -197,8 +240,11 @@ Describe "Scripts" {
 
     It "Update_<Case>_ChangesNothing" -ForEach @(
       @{ Case = "OtherBranch"; Prepare = { Invoke-RepoGit switch -q -c change }; Says = "another branch" }
-      @{ Case = "Uncommitted"; Prepare = { Write-Lines "$repo/AGENTS.local.md" "open work" }; Says = "uncommitted changes" }
-      @{ Case = "EditedInHome"; Prepare = { Write-Lines "$herdr/AGENTS.local.md" "edited here" }; Says = "update.ps1 -Force" }
+      @{ Case = "Uncommitted"; Prepare = { Write-Lines "$repo/mods/my-sheet-side/README.md" "open work" }; Says = "uncommitted changes" }
+      @{ Case = "EditedInHome"; Prepare = { Write-Lines "$herdr/mods/my-sheet-side/README.md" "edited here" }; Says = "update.ps1 -Force" }
+      @{ Case = "UncommittedInFreshClone"; Says = "uncommitted changes"
+        Prepare = { Set-OnlyOriginShipped; Write-Lines "$repo/mods/my-sheet-side/README.md" "open work" } }
+      @{ Case = "NoShippedAnywhere"; Prepare = { Invoke-RepoGit branch -q -D shipped }; Says = 'no branch "shipped", neither here nor as origin/shipped' }
     ) {
       # Arrange
       . $Prepare

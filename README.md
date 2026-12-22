@@ -16,32 +16,27 @@ This is a personal setup, used on Windows, and not an official Herdr project.
 
 ## Install
 
-Needs the Herdr desktop app, Git and PowerShell 7.
+Give your coding agent this prompt:
+
+```
+Install the modified Herdr sidebar from https://github.com/Audectra/herdr-setup
+on this machine: clone it and follow docs/install.md.
+```
+
+It needs the Herdr desktop app, Git and PowerShell 7, and Claude Code for the
+progress bars. The agent shows you every edit to your own files and waits for
+your OK. [docs/install.md](docs/install.md) also says how to uninstall.
+
+By hand, this installs the sidebar without the progress bars:
 
 ```powershell
 git clone https://github.com/Audectra/herdr-setup.git
 cd herdr-setup
-git branch shipped origin/shipped
 pwsh ./install.ps1
 ```
 
-Then switch to the layout `my-main` with `ctrl-shift-l`.
-
-- If it says the sidebar is built for another Herdr version, run
-  `pwsh ./update.ps1` instead.
-- It also installs `AGENTS.local.md`, notes for agents, into
-  `~/.config/herdr-app`. If you already have that file, it stops. `-Force`
-  overwrites it and any other installed file you edited, so save yours first.
-
-### Progress bars
-
-These need two more things, which the script does not set up:
-
-- the Claude Code hooks from
-  [docs/adjustments.md](docs/adjustments.md#progress-bars-agentsjs-progresssh)
-  in `~/.claude/settings.json`; they need `bash`
-- a rule in `~/.claude/CLAUDE.md` that asks agents to run
-  `echo progress <finished>/<steps>` as they work
+Then switch to the layout `my-main` with `ctrl-shift-l`. If the script says that
+the sidebar is built for another Herdr version, run `pwsh ./update.ps1` instead.
 
 ## After a Herdr update
 

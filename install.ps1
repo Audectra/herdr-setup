@@ -1,7 +1,7 @@
 #requires -Version 7
 <#
 .SYNOPSIS
-Installs the checked-out sidebar, its layout and AGENTS.local.md into the Herdr home.
+Installs the checked-out sidebar and its layout into the Herdr home.
 .DESCRIPTION
 Installs the working tree, committed or not. Stops when an installed file was edited in the
 Herdr home since the last install; -Force overwrites such edits.

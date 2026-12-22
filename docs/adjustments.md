@@ -92,17 +92,8 @@ The bar:
 No bar: agents without a shell tool, Explore and Plan sub-agents (they start
 without `CLAUDE.md`), `claude -p`, and agents other than Claude Code.
 
-The hooks are not installed by `install.ps1`. `~/.claude/settings.json` holds:
-
-```json
-"hooks": {
-  "PreToolUse": [{ "matcher": "Bash|PowerShell", "hooks": [
-    { "type": "command", "if": "Bash(echo progress *)", "command": "bash ~/.config/herdr-app/mods/my-sheet-side/progress.sh" },
-    { "type": "command", "if": "PowerShell(echo progress *)", "command": "bash ~/.config/herdr-app/mods/my-sheet-side/progress.sh" }] }],
-  "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "bash ~/.config/herdr-app/mods/my-sheet-side/progress.sh" }] }],
-  "SubagentStop": [{ "hooks": [{ "type": "command", "command": "bash ~/.config/herdr-app/mods/my-sheet-side/progress.sh" }] }]
-}
-```
+`install.ps1` does not add the rule and the hooks: they go into the person's own
+files. [install.md](install.md) holds both.
 
 ## Git line under the space name (`spaces.js`)
 
@@ -121,8 +112,8 @@ The hooks are not installed by `install.ps1`. `~/.claude/settings.json` holds:
 - When the `top` copy starts, it compares `cloned_from.version` in its
   `mod.json` with `updates().app.version`. If they differ, it posts one
   warning: "Sidebar adjustments are out of date: built for Herdr <x>, running
-  <y>. Ask an agent to rebase them (~/.config/herdr-app/AGENTS.local.md)."
-  The full path lets an agent in any folder find the notes.
+  <y>. Ask an agent to rebase them
+  (~/.config/herdr-app/mods/my-sheet-side/README.md)." The full path lets an agent in any folder find the notes.
 - It does nothing during `herdr-app check`, and nothing if either version is
   unknown.
 

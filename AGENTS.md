@@ -1,11 +1,15 @@
 # AGENTS.md
 
-The modifications to the Herdr app's sidebar on this machine. The Herdr home,
-`~/.config/herdr-app`, gets them installed; its own `AGENTS.md` and `.d.ts`
-files document how mods and layouts work.
+A modified sidebar for the Herdr app, with the scripts that install it. The
+Herdr home, `~/.config/herdr-app`, gets it installed; its own `AGENTS.md` and
+`.d.ts` files document how mods and layouts work.
+
+To install or uninstall it on somebody's machine, follow `docs/install.md`. The
+rest of this file is for changing it.
 
 - `mods/my-sheet-side/` is Herdr's `sheet-side` with the modifications.
   `docs/adjustments.md` says what each must do: keep it true with every change.
+  Its `README.md` is the notes an agent finds in the Herdr home.
 - `layouts/my-main.json` is not here: `install.ps1` generates it from Herdr's
   `main.json`.
 

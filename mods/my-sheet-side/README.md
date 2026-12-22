@@ -1,31 +1,32 @@
-# This machine's Herdr setup
+# The modified sidebar
 
-The shown layout is `my-main`: Herdr's `main` with the sidebar swapped for
+The layout `my-main` is Herdr's `main` with the sidebar swapped for
 `my-sheet-side`, a modified copy of Herdr's `sheet-side`. It adds:
 
 - Claude Code's own sub-agents as rows under their session in the Agents list.
 - A thin progress bar on each working agent's row, from what the agent reports
-  with `echo progress <n>/<m>`. The rule for it is in `~/.claude/CLAUDE.md`, the
-  hooks in `~/.claude/settings.json`; neither is in the repository.
+  with `echo progress <n>/<m>`. It needs a rule in Claude Code's `CLAUDE.md` and
+  hooks in its `settings.json`; `docs/install.md` in the repository below holds
+  both.
 - A space's git info (repo · branch ↑↓) on its own line under the space name.
 - A warning when the sidebar was built for another Herdr version.
 
 ## Changing any of it, or these notes
 
 The source is the git repository `{{checkout}}`. Its
-`AGENTS.md` says how to work there. These three are installed from it, so make
-every change there, never here:
+`AGENTS.md` says how to work there. These two are installed from it, so make
+every change there, never in the Herdr home:
 
-- `mods/my-sheet-side/`
+- `mods/my-sheet-side/`, with this file
 - `layouts/my-main.json`
-- `AGENTS.local.md`, this file
 
-`settings.json` and `keys.json` are not in the repository: edit them here.
+The Herdr home's `settings.json`, `keys.json` and `AGENTS.local.md` are the
+person's own and not in the repository: edit them in the Herdr home.
 
 ## After a Herdr update, or when the out-of-date warning shows
 
 ```
-pwsh "{{checkout}}\update.ps1"
+pwsh "{{checkout}}/update.ps1"
 ```
 
 It installs the new version with the modifications, or says what to do next.

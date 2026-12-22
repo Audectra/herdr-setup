@@ -19,7 +19,7 @@ export default class SheetSide extends View {
       const built = JSON.parse(await readTextFile(`${appHome()}/mods/my-sheet-side/mod.json`) ?? "{}").cloned_from?.version;
       const running = updates().app.version;
       if (built && running && built !== running) notify({ level: "warning", title: "Sidebar adjustments are out of date",
-        body: `Built for Herdr ${built}, running ${running}. Ask an agent to rebase them (~/.config/herdr-app/AGENTS.local.md).` });
+        body: `Built for Herdr ${built}, running ${running}. Ask an agent to rebase them (~/.config/herdr-app/mods/my-sheet-side/README.md).` });
     });
     if (this.part === "spaces") {
       this.spaces = new SpaceList(cx, persist);

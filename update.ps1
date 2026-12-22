@@ -33,6 +33,13 @@ try {
   $stage = Join-Path $work "stage"
   New-Stage $stage $version
   if (-not $Force) { Assert-NoHomeEdits $stage "update.ps1" }
+  # A fresh clone has "shipped" only as the remote's branch.
+  if ((Invoke-Git @("rev-parse", "--quiet", "--verify", "refs/heads/shipped")).Code -ne 0) {
+    if ((Invoke-Git @("rev-parse", "--quiet", "--verify", "refs/remotes/origin/shipped")).Code -ne 0) {
+      throw 'There is no branch "shipped", neither here nor as origin/shipped. It holds Herdr''s untouched sidebar and is needed for the merge. Run "git fetch origin shipped:shipped", then run update.ps1 again. Nothing was changed.'
+    }
+    $null = Assert-Git @("branch", "--no-track", "shipped", "refs/remotes/origin/shipped")
+  }
 
   Add-ShippedVersion $version $work
   $merge = Invoke-Git @("merge", "--no-ff", "-m", "chore: merge Herdr $version's sidebar", "shipped")

@@ -8,7 +8,7 @@ $herdrHome = if ($env:HERDR_APP_HOME) { $env:HERDR_APP_HOME } else { Join-Path $
 $installed = Join-Path $repo ".installed"
 $modPath = "mods/my-sheet-side"
 $layoutPath = "layouts/my-main.json"
-$notesPath = "AGENTS.local.md"
+$notesPath = "$modPath/README.md"
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 
 class CheckFailed : System.Exception { CheckFailed([string]$message) : base($message) {} }
@@ -99,7 +99,8 @@ function New-Stage([string]$stage, [string]$version) {
   New-Item -ItemType Directory (Join-Path $stage "layouts") | Out-Null
   Write-Text (Join-Path $stage $layoutPath) (New-Layout $version)
   # The installed notes lead an agent back to the checkout they came from.
-  Write-Text (Join-Path $stage $notesPath) ([IO.File]::ReadAllText((Join-Path $repo $notesPath), $utf8).Replace("`r`n", "`n").Replace("{{checkout}}", $repo))
+  $notes = Join-Path $stage $notesPath
+  Write-Text $notes ([IO.File]::ReadAllText($notes, $utf8).Replace("{{checkout}}", $repo))
 }
 
 function Test-SameFile([string]$a, [string]$b) {
@@ -110,7 +111,7 @@ function Test-SameFile([string]$a, [string]$b) {
 # Installed files somebody changed in the Herdr home. One that already equals what is about to
 # be installed was carried into the repository, so nothing of it is lost.
 function Assert-NoHomeEdits([string]$stage, [string]$script) {
-  $paths = @($layoutPath, $notesPath)
+  $paths = @($layoutPath)
   $mod = Join-Path $herdrHome $modPath
   if (Test-Path $mod) {
     $paths += Get-ChildItem $mod -Recurse -File | Where-Object { -not (Test-Generated $_.FullName) } |
@@ -126,7 +127,7 @@ function Assert-NoHomeEdits([string]$stage, [string]$script) {
   }
 }
 
-# Replaces the three parts in the Herdr home; when one cannot be replaced, all go back.
+# Replaces the mod and the layout in the Herdr home; when one cannot be replaced, all go back.
 function Copy-ToHome([string]$stage, [string]$backup) {
   $liveMod = Join-Path $herdrHome $modPath
   New-Item -ItemType Directory $backup | Out-Null
@@ -142,14 +143,14 @@ function Copy-ToHome([string]$stage, [string]$backup) {
     $undo.Push({ if (Test-Path $liveMod) { Remove-Item $liveMod -Recurse -Force } }.GetNewClosure())
     [IO.Directory]::Move((Join-Path $stage $modPath), $liveMod)
 
-    foreach ($current in $layoutPath, $notesPath) {
-      $live = Join-Path $herdrHome $current
-      if (Test-SameFile $live (Join-Path $stage $current)) { continue }
-      $old = if (Test-Path $live) { , [IO.File]::ReadAllBytes($live) } else { $null }
-      $undo.Push({ if ($null -eq $old) { if (Test-Path $live) { Remove-Item $live } } else { [IO.File]::WriteAllBytes($live, $old) } }.GetNewClosure())
-      try { [IO.File]::WriteAllBytes($live, [IO.File]::ReadAllBytes((Join-Path $stage $current))) }
-      catch { if (Test-SameBytes $live $old) { $null = $undo.Pop() }; throw }
-    }
+    $current = $layoutPath
+    $live = Join-Path $herdrHome $layoutPath
+    $new = Join-Path $stage $layoutPath
+    if (Test-SameFile $live $new) { return }
+    $old = if (Test-Path $live) { , [IO.File]::ReadAllBytes($live) } else { $null }
+    $undo.Push({ if ($null -eq $old) { if (Test-Path $live) { Remove-Item $live } } else { [IO.File]::WriteAllBytes($live, $old) } }.GetNewClosure())
+    try { [IO.File]::WriteAllBytes($live, [IO.File]::ReadAllBytes($new)) }
+    catch { if (Test-SameBytes $live $old) { $null = $undo.Pop() }; throw }
   } catch {
     $reason = $_.Exception.GetBaseException().Message
     while ($undo.Count) { & $undo.Pop() }
