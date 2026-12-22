@@ -91,6 +91,17 @@ const claudeSubs = term => {
     .map(([id, r]) => ({ id, title: r.title || id, status: r.state }));
 };
 
+// What an agent last reported through progress.sh: a Claude sub-agent (`id`) has a label of
+// its own on its session's terminal. The label outlives the work, so the status decides too.
+const progressOf = (term, status, id) => {
+  if (status !== "working" && status !== "blocked") return null;
+  const [, done, total] = /^(\d+)\/(\d+)$/.exec(term?.labels?.[id ? `progress.${id}` : "progress"] ?? "") ?? [];
+  return Number(total) > 0 ? { share: Math.min(1, done / total), text: `${done} of ${total} steps` } : null;
+};
+// Lies over the row's bottom edge, so the row keeps its height; `left` is where the title starts.
+const progressBar = (t, status, { share }, left) => div().absolute().left(left).right(8).bottom(1).h(2).rounded_full()
+  .bg(t.border).child(div().h_full().w(`${share * 100}%`).rounded_full().bg(t[status]));
+
 export class AgentList {
   constructor(cx, persist) {
     this.persist = persist;
@@ -198,7 +209,7 @@ export class AgentList {
     if (this.persist) localStorage.setItem("agents.changed", JSON.stringify(this.changed));
   }
 
-  row(t, a, { label, detail }, members, now, byPriority, folded, forced) {
+  row(t, a, { label, detail }, members, now, byPriority, folded, forced, progress) {
     const toggle = (_e, cx) => {
       cx.stop_propagation();
       saveHelperChoices({ ...helperChoices(), [a.address]: !folded });
@@ -210,10 +221,10 @@ export class AgentList {
     const full = byPriority || a.pinned;
     const title = full ? a.space_name || label : detail ?? (/^\d+$/.test(label) ? a.program?.name || label : label);
     const helperStatus = members.reduce((top, kid) => urgency(kid.status) > urgency(top) ? kid.status : top, null);
-    return h_flex().id(`agent-${a.address}`).h(30).px(8).gap(7).rounded(7).flex_none().items_center()
+    return h_flex().id(`agent-${a.address}`).relative().h(30).px(8).gap(7).rounded(7).flex_none().items_center()
       .when(a.focused, el => el.bg(t.selected))
       .hover(s => s.bg(t.hover)).cursor_pointer()
-      .tooltip([a.space_name, detail, machine].filter(Boolean).join(" · "))
+      .tooltip([a.space_name, detail, machine, progress?.text].filter(Boolean).join(" · "))
       .on_hover((over, cx) => {
         if (over) this.hovered = a.address;
         else if (this.hovered === a.address) this.hovered = null;
@@ -243,14 +254,16 @@ export class AgentList {
           })
           .child(svg(`mods/workspace-chrome/${a.pinned ? "pin-off" : "pin"}.svg`).size(13))))
       .when(this.hovered !== a.address, el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(duration)))
-      .child(mark(t, a.status, byPriority && !a.pinned));
+      .child(mark(t, a.status, byPriority && !a.pinned))
+      .when(Boolean(progress), el => el.child(progressBar(t, a.status, progress, pic ? 30 : 8)));
   }
 
   // A Claude sub-agent (`sub`) has no terminal: `k` is its session, which a click goes to.
   subRow(t, parent, { terminal: k, sub, status, lines }, shown, listed, byPriority) {
     const pic = appIcon(k.program, 14, t);
     const on = !sub && k.address === shown;
-    return h_flex().id(`helper-${parent}-${k.address}${sub ? `-${sub.id}` : ""}`).h(26).pl(28).pr(8).rounded(7).flex_none().items_center()
+    const progress = progressOf(k, status, sub?.id);
+    return h_flex().id(`helper-${parent}-${k.address}${sub ? `-${sub.id}` : ""}`).relative().h(26).pl(28).pr(8).rounded(7).flex_none().items_center()
       .when(on, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
       .on_click(() => run(listed.has(k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address }))
       .children(lines.map(line => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
@@ -258,7 +271,9 @@ export class AgentList {
         .when(line === "└" || line === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
       .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(sub ? sub.title : k.name || k.template || k.program?.name || k.address))
-      .child(mark(t, status, byPriority));
+      .child(mark(t, status, byPriority))
+      .when(Boolean(progress), el => el.tooltip(progress.text)
+        .child(progressBar(t, status, progress, 28 + lines.length * 13 + (pic ? 22 : 0))));
   }
 
   rows(t, rail) {
@@ -352,7 +367,8 @@ export class AgentList {
         const forced = kids.some(k => k.status === "blocked");
         // Until the person chooses, the layout's option decides; a helper that needs you always shows.
         const folded = (choices[a.address] ?? layoutOptions().helpers === "folded") && !forced;
-        return [this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, forced),
+        return [this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, forced,
+          progressOf(byAddress.get(a.address), a.status)),
           ...(folded ? [] : kids.map(k => this.subRow(t, a.address, k, shown, listed, byPriority)))];
       }) : [])];
     });

@@ -57,6 +57,53 @@ Updates: a sub-agent that starts or finishes shows within 5 seconds while the
 window is visible, without a timer. `terminals()` re-renders the mod when only
 `records` changes.
 
+## Progress bars (`agents.js`, `progress.sh`)
+
+Shows how far an agent is, wherever it has said so. An agent reports by running
+`echo progress <finished>/<steps>` in Bash or PowerShell, as a rule in the
+user's `~/.claude/CLAUDE.md` asks for work of three or more steps.
+
+`progress.sh`, a Claude Code hook, turns the report into a label on the
+session's terminal:
+
+- `PreToolUse` with a report sets `progress`, or `progress.<agent id>` when a
+  sub-agent runs it, so agents that report at once do not overwrite each other.
+  The agent id is the id of the sub-agent's record.
+- `UserPromptSubmit` removes `progress`, but not when the prompt is a sub-agent's
+  result (`<task-notification>`, `<agent-message>`) or a note from `hc` on a
+  helper (`<hc>`). `SubagentStop` removes the sub-agent's label.
+- It does nothing outside Herdr, or when `CLAUDE_CODE_ENTRYPOINT` is not `cli`:
+  a `claude -p` started in a session inherits its terminal.
+- It always exits 0 and prints nothing.
+
+The bar:
+
+- A 2 px line at the bottom of the row, from where the title starts to the right
+  padding, filled to finished/steps in the color of the row's status. Row height
+  and title width do not change.
+- It shows only while the agent is working or blocked, and only for a label
+  `<n>/<m>` with at least one step. More finished than steps is a full line.
+  Without a bar the row is as it was.
+- An agent's row and an `hc run` helper's use `progress` of their own terminal,
+  a Claude sub-agent's row uses its own label on the session's terminal.
+- The row's tooltip ends with "3 of 7 steps". A folded session shows only its
+  own bar, the narrow rail none.
+
+No bar: agents without a shell tool, Explore and Plan sub-agents (they start
+without `CLAUDE.md`), `claude -p`, and agents other than Claude Code.
+
+The hooks are not installed by `install.ps1`. `~/.claude/settings.json` holds:
+
+```json
+"hooks": {
+  "PreToolUse": [{ "matcher": "Bash|PowerShell", "hooks": [
+    { "type": "command", "if": "Bash(echo progress *)", "command": "bash ~/.config/herdr-app/mods/my-sheet-side/progress.sh" },
+    { "type": "command", "if": "PowerShell(echo progress *)", "command": "bash ~/.config/herdr-app/mods/my-sheet-side/progress.sh" }] }],
+  "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "bash ~/.config/herdr-app/mods/my-sheet-side/progress.sh" }] }],
+  "SubagentStop": [{ "hooks": [{ "type": "command", "command": "bash ~/.config/herdr-app/mods/my-sheet-side/progress.sh" }] }]
+}
+```
+
 ## Git line under the space name (`spaces.js`)
 
 - The git info the shipped row shows after the name (repo · branch ↑n ↓n,
@@ -90,6 +137,9 @@ A merge can be clean while Herdr changed underneath it. After every update:
   `hc get <terminal> --json` shows what Claude reports in `records`. If Claude
   changed the id format, the rows are missing.
 - A background command started by Claude has a record but gets no row.
+- Progress bars: `hc label <terminal> progress=3/7` on a working agent draws a bar
+  within 5 seconds; `hc label <terminal> progress=` removes it. Then ask a Claude
+  session to run `echo progress 1/3`: `hc get <terminal> --json` shows the label.
 - Git line: a space on a non-main branch shows repo · branch on a second line,
   starting under the name. To check letter marks, add
   `"layouts": {"my-main": {"space_marks": "letter"}}` to `settings.json`, take

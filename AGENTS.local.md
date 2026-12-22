@@ -4,6 +4,9 @@ The shown layout is `my-main`: Herdr's `main` with the sidebar swapped for
 `my-sheet-side`, a modified copy of Herdr's `sheet-side`. It adds:
 
 - Claude Code's own sub-agents as rows under their session in the Agents list.
+- A thin progress bar on each working agent's row, from what the agent reports
+  with `echo progress <n>/<m>`. The rule for it is in `~/.claude/CLAUDE.md`, the
+  hooks in `~/.claude/settings.json`; neither is in the repository.
 - A space's git info (repo · branch ↑↓) on its own line under the space name.
 - A warning when the sidebar was built for another Herdr version.
 
