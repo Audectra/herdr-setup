@@ -1,3 +1,4 @@
+// Modified from Herdr's sheet-side (Apache-2.0).
 import { View, div, image } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { agents, appHome, checking, keys, layout, notify, openOverlay, props, readTextFile, run, spaces, theme, updates, window } from "herdr";

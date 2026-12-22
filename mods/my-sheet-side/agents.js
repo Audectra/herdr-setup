@@ -1,3 +1,4 @@
+// Modified from Herdr's sheet-side (Apache-2.0).
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrder, window, layoutOptions } from "herdr";
