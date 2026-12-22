@@ -1,0 +1,5 @@
+# What the last install put into the Herdr home
+.installed/
+# Herdr writes these into every mod folder it checks
+mods/**/jsconfig.json
+mods/**/*.d.ts

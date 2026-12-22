@@ -77,6 +77,20 @@ function helperChoices() {
 }
 const saveHelperChoices = choices => localStorage.setItem("helpers.folded", JSON.stringify(choices));
 
+// Claude Code reports its sub-agents and its background commands as records with
+// no type: only the id tells them apart.
+const SUB_AGENT_ID = /^a[0-9a-f]{16}$/;
+// Records may outlive Claude, and then `program`, `report` and `status` can still
+// name it: only the foreground process says whether it is running.
+const claudeSubs = term => {
+  if (term?.state !== "live") return [];
+  if (term.foreground && !/^claude(\.exe)?$/i.test(term.foreground.name ?? "")) return [];
+  return Object.entries(term.records ?? {})
+    .filter(([id, r]) => SUB_AGENT_ID.test(id) && r.app === "claude-code" && (r.state === "working" || r.state === "blocked"))
+    .sort(([x], [y]) => (x < y ? -1 : 1))
+    .map(([id, r]) => ({ id, title: r.title || id, status: r.state }));
+};
+
 export class AgentList {
   constructor(cx, persist) {
     this.persist = persist;
@@ -232,16 +246,18 @@ export class AgentList {
       .child(mark(t, a.status, byPriority && !a.pinned));
   }
 
-  subRow(t, parent, { terminal: k, status, lines }, shown, listed, byPriority) {
+  // A Claude sub-agent (`sub`) has no terminal: `k` is its session, which a click goes to.
+  subRow(t, parent, { terminal: k, sub, status, lines }, shown, listed, byPriority) {
     const pic = appIcon(k.program, 14, t);
-    return h_flex().id(`helper-${parent}-${k.address}`).h(26).pl(28).pr(8).rounded(7).flex_none().items_center()
-      .when(k.address === shown, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
+    const on = !sub && k.address === shown;
+    return h_flex().id(`helper-${parent}-${k.address}${sub ? `-${sub.id}` : ""}`).h(26).pl(28).pr(8).rounded(7).flex_none().items_center()
+      .when(on, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
       .on_click(() => run(listed.has(k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address }))
       .children(lines.map(line => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
         .when(Boolean(line), el => el.border_l(1.5).border_color(t.input))
         .when(line === "└" || line === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
-      .child(div().flex_1().min_w(0).truncate().text_color(k.address === shown ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
+      .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(sub ? sub.title : k.name || k.template || k.program?.name || k.address))
       .child(mark(t, status, byPriority));
   }
 
@@ -264,16 +280,22 @@ export class AgentList {
       if (!families.has(k.parent)) families.set(k.parent, []);
       families.get(k.parent).push(k);
     }
+    const byAddress = new Map(all.map(k => [k.address, k]));
+    // Claude's own sub-agents follow a session's helpers, as rows of that session.
     const tree = (parent, lead = []) => {
       const members = families.get(parent) ?? [];
-      return members.flatMap((k, i) => {
-        const last = i === members.length - 1;
+      const subs = claudeSubs(byAddress.get(parent));
+      const count = members.length + subs.length;
+      return [...members.flatMap((k, i) => {
+        const last = i === count - 1;
         const status = listed.get(k.address) ?? (k.status === "error" ? "blocked" : k.status === "done" ? "idle" : k.status);
         return [{ terminal: k, status, lines: [...lead, last ? "└" : "├"] }, ...tree(k.address, [...lead, last ? "" : "│"])];
-      });
+      }), ...subs.map((sub, i) => ({ terminal: byAddress.get(parent), sub, status: sub.status,
+        lines: [...lead, members.length + i === count - 1 ? "└" : "├"] }))];
     };
     const helpers = new Map(list.map(a => [a.address, tree(a.address)]));
-    const nested = new Set([...helpers.values()].flatMap(ks => ks.map(k => k.terminal.address)));
+    // A Claude sub-agent's terminal is its session, which stays a row of its own.
+    const nested = new Set([...helpers.values()].flatMap(ks => ks.filter(k => !k.sub).map(k => k.terminal.address)));
     const status = a => [a.status, ...helpers.get(a.address).map(k => k.status === "done" ? "idle" : k.status)]
       .reduce((top, next) => urgency(next) > urgency(top) ? next : top, null);
     const now = Date.now();

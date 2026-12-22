@@ -1,6 +1,6 @@
 import { View, div, image } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { agents, checking, keys, layout, openOverlay, props, run, spaces, theme, updates, window } from "herdr";
+import { agents, appHome, checking, keys, layout, notify, openOverlay, props, readTextFile, run, spaces, theme, updates, window } from "herdr";
 import { AgentList, groupedBySpace } from "./agents.js";
 import { SidebarMenu, formatShortcut, icon } from "./menus.js";
 import { SpaceList } from "./spaces.js";
@@ -12,6 +12,14 @@ export default class SheetSide extends View {
     if (options?.menu) { this.menu = new SidebarMenu(options, cx); return; }
     this.part = options?.part ?? "spaces";
     const persist = !checking();
+    // This copy is a modified shipped sheet-side; mod.json records the Herdr version it is made
+    // for. After a Herdr update it runs stale until update.ps1 brings in the new version.
+    if (this.part === "top" && persist) cx.spawn(async () => {
+      const built = JSON.parse(await readTextFile(`${appHome()}/mods/my-sheet-side/mod.json`) ?? "{}").cloned_from?.version;
+      const running = updates().app.version;
+      if (built && running && built !== running) notify({ level: "warning", title: "Sidebar adjustments are out of date",
+        body: `Built for Herdr ${built}, running ${running}. Ask an agent to rebase them (~/.config/herdr-app/AGENTS.local.md).` });
+    });
     if (this.part === "spaces") {
       this.spaces = new SpaceList(cx, persist);
       this.scroll = ScrollHandle.new();
