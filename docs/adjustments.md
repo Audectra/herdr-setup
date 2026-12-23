@@ -57,18 +57,44 @@ Updates: a sub-agent that starts or finishes shows within 5 seconds while the
 window is visible, without a timer. `terminals()` re-renders the mod when only
 `records` changes.
 
+## What an agent is doing, under the space name (`agents.js`)
+
+The shipped row shows an agent's title after the space name (`· title`). Here a
+line of its own under the name shows the first of these that exists:
+
+| Agent | Line |
+|---|---|
+| working | the step it named in its last progress report; the `report.msg` of its terminal, for Claude Code the last tool call; the title |
+| blocked | `report.msg`, which then says what it waits for; the step; the title |
+| idle or done | the title, also when its label still holds a step |
+
+- The title shows only where the shipped row has one: on every row with a title
+  when sorted by priority, only on pinned ones when grouped by space, where it is
+  the other rows' name. Step and `report.msg` show in both orders.
+- A message is shown as reported. A new one shows within 5 seconds while the
+  window is visible.
+- The line starts where the name starts, uses the row's width and is truncated.
+- Such a row is 16 px taller. A row with nothing to show stays one line.
+- The name has no fixed maximum width, on any agent's row: it is truncated only
+  at the controls to its right.
+- Machine, fold control, time or pin button and status mark stay on the first
+  line. Helper and sub-agent rows and the rail are unchanged.
+
 ## Progress bars (`agents.js`, `progress.sh`)
 
 Shows how far an agent is, wherever it has said so. An agent reports by running
-`echo progress <finished>/<steps>` in Bash or PowerShell, as a rule in the
-user's `~/.claude/CLAUDE.md` asks for work of three or more steps.
+`echo progress <finished>/<steps> <step>` in Bash or PowerShell, as a rule in the
+user's `~/.claude/CLAUDE.md` asks for work of three or more steps. `<step>` names
+the step it starts now and may be missing.
 
 `progress.sh`, a Claude Code hook, turns the report into a label on the
 session's terminal:
 
-- `PreToolUse` with a report sets `progress`, or `progress.<agent id>` when a
+- `PreToolUse` with a report sets `progress` to `<n>/<m>` or `<n>/<m> <step>`, or `progress.<agent id>` when a
   sub-agent runs it, so agents that report at once do not overwrite each other.
   The agent id is the id of the sub-agent's record.
+- The step ends with the shell command: at a line break, a quote, a backslash or
+  one of `; & | < >`.
 - `UserPromptSubmit` removes `progress`, but not when the prompt is a sub-agent's
   result (`<task-notification>`, `<agent-message>`) or a note from `hc` on a
   helper (`<hc>`). `SubagentStop` removes the sub-agent's label.
@@ -82,11 +108,12 @@ The bar:
   padding, filled to finished/steps in the color of the row's status. Row height
   and title width do not change.
 - It shows only while the agent is working or blocked, and only for a label
-  `<n>/<m>` with at least one step. More finished than steps is a full line.
+  `<n>/<m>`, with or without a step's name, and at least one step. More finished than steps is a full line.
   Without a bar the row is as it was.
 - An agent's row and an `hc run` helper's use `progress` of their own terminal,
   a Claude sub-agent's row uses its own label on the session's terminal.
-- The row's tooltip ends with "3 of 7 steps". A folded session shows only its
+- The row's tooltip ends with "run the tests · 3 of 7 steps", or "3 of 7 steps"
+  where no step is named. A folded session shows only its
   own bar, the narrow rail none.
 
 No bar: agents without a shell tool, Explore and Plan sub-agents (they start
@@ -131,6 +158,11 @@ A merge can be clean while Herdr changed underneath it. After every update:
 - Progress bars: `hc label <terminal> progress=3/7` on a working agent draws a bar
   within 5 seconds; `hc label <terminal> progress=` removes it. Then ask a Claude
   session to run `echo progress 1/3`: `hc get <terminal> --json` shows the label.
+- Line under the space name: a working Claude session shows its tool call there,
+  another one within 5 seconds of the next call. `hc label <terminal>
+  "progress=3/7 run the tests"` shows the step instead, and the bar does not touch
+  it. At a permission prompt it says what it waits for, idle its title. If Herdr
+  or Claude renamed `report.msg`, a working agent shows its title.
 - Git line: a space on a non-main branch shows repo · branch on a second line,
   starting under the name. To check letter marks, add
   `"layouts": {"my-main": {"space_marks": "letter"}}` to `settings.json`, take

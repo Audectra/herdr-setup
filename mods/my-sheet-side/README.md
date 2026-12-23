@@ -5,9 +5,11 @@ The layout `my-main` is Herdr's `main` with the sidebar swapped for
 
 - Claude Code's own sub-agents as rows under their session in the Agents list.
 - A thin progress bar on each working agent's row, from what the agent reports
-  with `echo progress <n>/<m>`. It needs a rule in Claude Code's `CLAUDE.md` and
+  with `echo progress <n>/<m> <step>`. It needs a rule in Claude Code's `CLAUDE.md` and
   hooks in its `settings.json`; `docs/install.md` in the repository below holds
   both.
+- What a working agent is doing (its step or tool call) on a line under the space
+  name in the Agents list, and its title when it does not work.
 - A space's git info (repo · branch ↑↓) on its own line under the space name.
 - A warning when the sidebar was built for another Herdr version.
 

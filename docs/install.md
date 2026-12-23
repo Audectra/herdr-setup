@@ -95,15 +95,20 @@ Add this to `CLAUDE.md` in the Claude folder. A rule that asks for
 ```markdown
 ## Progress
 
-My sidebar shows how far each agent is, from what the agent reports.
+My sidebar shows how far each agent is and what it is doing, from what the
+agent reports.
 
 - For work you expect to take three or more steps, run
-  `echo progress 0/<steps>` when you start and
-  `echo progress <finished>/<steps>` after each finished step, in Bash or
-  PowerShell and in exactly this form: a hook reads the command. The number
+  `echo progress 0/<steps> <step>` when you start and
+  `echo progress <finished>/<steps> <step>` after each finished step, in Bash
+  or PowerShell and in exactly this form: a hook reads the command. The number
   of steps may change on the way.
-- Put it in front of your next command (`echo progress 3/7; <command>`) or
-  send it beside other tool calls, so that it costs no turn of its own.
+- `<step>` names the step you start now, in two to five plain words without
+  quotes or punctuation, which would break the command:
+  `echo progress 3/7 run the tests`. After the last step, leave it out.
+- Put it in front of your next command
+  (`echo progress 3/7 run the tests; <command>`) or send it beside other tool
+  calls, so that it costs no turn of its own.
 - A sub-agent reports its own work the same way. Without a shell tool,
   report nothing.
 ```

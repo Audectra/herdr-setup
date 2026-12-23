@@ -1,6 +1,6 @@
 // Modified from Herdr's sheet-side (Apache-2.0).
 import { div, image, svg } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrder, window, layoutOptions } from "herdr";
 
 const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
@@ -96,8 +96,15 @@ const claudeSubs = term => {
 // its own on its session's terminal. The label outlives the work, so the status decides too.
 const progressOf = (term, status, id) => {
   if (status !== "working" && status !== "blocked") return null;
-  const [, done, total] = /^(\d+)\/(\d+)$/.exec(term?.labels?.[id ? `progress.${id}` : "progress"] ?? "") ?? [];
-  return Number(total) > 0 ? { share: Math.min(1, done / total), text: `${done} of ${total} steps` } : null;
+  const [, done, total, step] = /^(\d+)\/(\d+)(?: +(.+))?$/.exec(term?.labels?.[id ? `progress.${id}` : "progress"] ?? "") ?? [];
+  if (!(Number(total) > 0)) return null;
+  return { share: Math.min(1, done / total), step, text: [step, `${done} of ${total} steps`].filter(Boolean).join(" · ") };
+};
+// What an agent does now, or null. Its program's own message names the last tool call, and
+// while it is blocked what it waits for, which matters more than the step.
+const activityOf = (status, step, message) => {
+  if (status === "blocked") return message || step || null;
+  return status === "working" ? step || message || null : null;
 };
 // Lies over the row's bottom edge, so the row keeps its height; `left` is where the title starts.
 const progressBar = (t, status, { share }, left) => div().absolute().left(left).right(8).bottom(1).h(2).rounded_full()
@@ -210,7 +217,7 @@ export class AgentList {
     if (this.persist) localStorage.setItem("agents.changed", JSON.stringify(this.changed));
   }
 
-  row(t, a, { label, detail }, members, now, byPriority, folded, forced, progress) {
+  row(t, a, { label, detail }, members, now, byPriority, folded, forced, term) {
     const toggle = (_e, cx) => {
       cx.stop_propagation();
       saveHelperChoices({ ...helperChoices(), [a.address]: !folded });
@@ -222,7 +229,10 @@ export class AgentList {
     const full = byPriority || a.pinned;
     const title = full ? a.space_name || label : detail ?? (/^\d+$/.test(label) ? a.program?.name || label : label);
     const helperStatus = members.reduce((top, kid) => urgency(kid.status) > urgency(top) ? kid.status : top, null);
-    return h_flex().id(`agent-${a.address}`).relative().h(30).px(8).gap(7).rounded(7).flex_none().items_center()
+    const progress = progressOf(term, a.status);
+    const line = activityOf(a.status, progress?.step, term?.report?.msg) ?? (full ? detail : null);
+    const titleLeft = pic ? 30 : 8;
+    return v_flex().id(`agent-${a.address}`).relative().h(line ? 46 : 30).px(8).rounded(7).flex_none().justify_center()
       .when(a.focused, el => el.bg(t.selected))
       .hover(s => s.bg(t.hover)).cursor_pointer()
       .tooltip([a.space_name, detail, machine, progress?.text].filter(Boolean).join(" · "))
@@ -232,31 +242,31 @@ export class AgentList {
         cx.notify();
       })
       .on_click(() => run("pane.focus", { pane: a.pane }))
-      .when(Boolean(pic), el => el.child(div().id(`agent-icon-${a.address}`).flex_none().child(pic)
-        .when(members.length > 0 && !forced, icon => icon.on_click(toggle))))
-      .child(h_flex().flex_1().min_w(0).items_center().gap(5)
-        .child(div().min_w(0).max_w(full && detail ? 112 : 200).truncate().text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(title))
-        .when(full && Boolean(detail), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`· ${detail}`))))
-      .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
-      .when(members.length > 0, el => el.child(h_flex().id(`helper-fold-${a.address}`).gap(2).flex_none().items_center()
-        .text_size(11.5).text_color(folded ? t[helperStatus] ?? t.dim : t.dim)
-        .when(!forced, btn => btn.h(18).px(3).rounded(4).cursor_pointer()
-          .hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_click(toggle).tooltip(folded ? "Show helpers" : "Hide helpers"))
-        .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11))
-        .when(folded, btn => btn.child(String(members.length)))))
-      .when(this.hovered === a.address, el => el.child(
-        div().id(`pin-${a.address}`).p(2).rounded(4).flex_none().text_color(t.dim).cursor_pointer()
-          .hover(s => s.bg(t.hover).text_color(t.foreground))
-          .tooltip(a.pinned ? "Unpin" : "Pin to the top")
-          .on_click((_e, cx) => {
-            cx.stop_propagation();
-            this.togglePin(a, cx);
-          })
-          .child(svg(`mods/workspace-chrome/${a.pinned ? "pin-off" : "pin"}.svg`).size(13))))
-      .when(this.hovered !== a.address, el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(duration)))
-      .child(mark(t, a.status, byPriority && !a.pinned))
-      .when(Boolean(progress), el => el.child(progressBar(t, a.status, progress, pic ? 30 : 8)));
+      .child(h_flex().gap(7).items_center()
+        .when(Boolean(pic), el => el.child(div().id(`agent-icon-${a.address}`).flex_none().child(pic)
+          .when(members.length > 0 && !forced, icon => icon.on_click(toggle))))
+        .child(div().flex_1().min_w(0).truncate().text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(title))
+        .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
+        .when(members.length > 0, el => el.child(h_flex().id(`helper-fold-${a.address}`).gap(2).flex_none().items_center()
+          .text_size(11.5).text_color(folded ? t[helperStatus] ?? t.dim : t.dim)
+          .when(!forced, btn => btn.h(18).px(3).rounded(4).cursor_pointer()
+            .hover(s => s.bg(t.hover).text_color(t.foreground))
+            .on_click(toggle).tooltip(folded ? "Show helpers" : "Hide helpers"))
+          .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11))
+          .when(folded, btn => btn.child(String(members.length)))))
+        .when(this.hovered === a.address, el => el.child(
+          div().id(`pin-${a.address}`).p(2).rounded(4).flex_none().text_color(t.dim).cursor_pointer()
+            .hover(s => s.bg(t.hover).text_color(t.foreground))
+            .tooltip(a.pinned ? "Unpin" : "Pin to the top")
+            .on_click((_e, cx) => {
+              cx.stop_propagation();
+              this.togglePin(a, cx);
+            })
+            .child(svg(`mods/workspace-chrome/${a.pinned ? "pin-off" : "pin"}.svg`).size(13))))
+        .when(this.hovered !== a.address, el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(duration)))
+        .child(mark(t, a.status, byPriority && !a.pinned)))
+      .when(Boolean(line), el => el.child(div().pl(titleLeft - 8).truncate().text_size(11.5).text_color(t.dim).child(line)))
+      .when(Boolean(progress), el => el.child(progressBar(t, a.status, progress, titleLeft)));
   }
 
   // A Claude sub-agent (`sub`) has no terminal: `k` is its session, which a click goes to.
@@ -369,7 +379,7 @@ export class AgentList {
         // Until the person chooses, the layout's option decides; a helper that needs you always shows.
         const folded = (choices[a.address] ?? layoutOptions().helpers === "folded") && !forced;
         return [this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, forced,
-          progressOf(byAddress.get(a.address), a.status)),
+          byAddress.get(a.address)),
           ...(folded ? [] : kids.map(k => this.subRow(t, a.address, k, shown, listed, byPriority)))];
       }) : [])];
     });

@@ -7,6 +7,8 @@ It is a copy of Herdr's own `sheet-side` mod that adds:
 
 - **Claude Code sub-agents** as rows under their session in the agents list.
 - **Progress bars** on working agents, from what each agent reports.
+- **What an agent is doing** on a line under the space name: its step or tool call,
+  and its title when it does not work.
 - **A git line** (repo · branch ↑n ↓n) under the space name.
 - **A warning** when the sidebar was built for another Herdr version.
 

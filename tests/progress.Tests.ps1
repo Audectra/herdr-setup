@@ -34,6 +34,10 @@ Describe "ProgressHook" {
   It "Hook_<Case>_SetsOrRemovesOnlyThatLabel" -ForEach @(
     @{ Case = "SessionReports"; Label = "progress=3/7"
       Fields = @{ hook_event_name = "PreToolUse"; tool_input = @{ command = 'echo progress 3/7; echo "x"' } } }
+    @{ Case = "SessionNamesStep"; Label = "progress=3/7 run the tests"
+      Fields = @{ hook_event_name = "PreToolUse"; tool_input = @{ command = 'echo progress 3/7 run the tests ; echo "x"' } } }
+    @{ Case = "StepEndsAtLineBreak"; Label = "progress=3/7 run the tests"
+      Fields = @{ hook_event_name = "PreToolUse"; tool_input = @{ command = "echo progress 3/7 run the tests`nls" } } }
     @{ Case = "SubAgentReports"; Label = "progress.a0123456789abcdef=3/7"
       Fields = @{ hook_event_name = "PreToolUse"; agent_id = "a0123456789abcdef"; tool_input = @{ command = "echo progress 3/7" } } }
     @{ Case = "UserSendsMessage"; Label = "progress="

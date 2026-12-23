@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Claude Code hook: stores what an agent reports with "echo progress <n>/<m>" as a label on its
-# terminal, where agents.js reads it. Always silent and exit 0: a hook's output can reach the
+# Claude Code hook: stores what an agent reports with "echo progress <n>/<m> <step>" as a label on
+# its terminal, where agents.js reads it. Always silent and exit 0: a hook's output can reach the
 # agent, and a failing hook can block it.
 input=$(cat)
 
@@ -14,8 +14,11 @@ agent=$(field agent_id)
 case $(field hook_event_name) in
   PreToolUse)
     # The greedy prefix finds the last report of a command that holds several.
-    [[ $input =~ .*echo\ progress\ ([0-9]+/[0-9]+) ]] || exit 0
-    label="progress${agent:+.$agent}=${BASH_REMATCH[1]}" ;;
+    # The step's name ends with the shell command, or at the JSON escape of a line break or quote.
+    report=".*echo progress ([0-9]+/[0-9]+)( +[^;&|<>'\"\\]*)?"
+    [[ $input =~ $report ]] || exit 0
+    read -r report <<<"${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
+    label="progress${agent:+.$agent}=$report" ;;
   UserPromptSubmit)
     # Sub-agent results and hc's notes on helpers arrive as prompts too; the work goes on.
     [[ $input =~ \"prompt\":\"\<(task-notification|agent-message|hc)[\>\ ] ]] && exit 0
